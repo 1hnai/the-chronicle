@@ -8,57 +8,112 @@ datasource db {
 }
 
 model User {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  name      String?
-  createdAt DateTime @default(now())
-  jobs      Job[]
-  teams     TeamMember[]
+  id           String       @id @default(cuid())
+  email        String       @unique
+  passwordHash String       @map("password_hash")
+  name         String?
+  createdAt    DateTime     @default(now()) @map("created_at")
+  teams        TeamMember[]
+  accounts     Account[]
+  sessions     Session[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String  @map("user_id")
+  type              String
+  provider          String
+  providerAccountId String  @map("provider_account_id")
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique @map("session_token")
+  userId       String   @map("user_id")
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
 }
 
 model Team {
-  id        String       @id @default(cuid())
-  name      String
-  slug      String       @unique
-  plan      String       @default("free") // free | pro | team
-  createdAt DateTime     @default(now())
-  jobs      Job[]
-  members   TeamMember[]
+  id                   String       @id @default(cuid())
+  name                 String
+  slug                 String       @unique
+  plan                 String       @default("free") // free | pro | team
+  stripeCustomerId     String?      @map("stripe_customer_id")
+  stripeSubscriptionId String?      @map("stripe_subscription_id")
+  slackWebhookUrl      String?      @map("slack_webhook_url")
+  pagerDutyKey         String?      @map("pager_duty_key")
+  createdAt            DateTime     @default(now()) @map("created_at")
+  members              TeamMember[]
+  jobs                 Job[]
 }
 
 model TeamMember {
   id     String @id @default(cuid())
   role   String @default("member") // owner | admin | member
+  userId String @map("user_id")
+  teamId String @map("team_id")
   user   User   @relation(fields: [userId], references: [id])
-  userId String
   team   Team   @relation(fields: [teamId], references: [id])
-  teamId String
+
   @@unique([userId, teamId])
 }
 
 model Job {
-  id             String      @id @default(cuid())
-  name           String
-  slug           String      @unique @default(cuid())
-  schedule       String?     // cron expression or inferred
-  gracePeriod    Int         @default(300) // seconds
-  status         String      @default("waiting") // waiting | healthy | late | paused
-  lastPingAt     DateTime?
-  createdAt      DateTime    @default(now())
-  team           Team        @relation(fields: [teamId], references: [id])
-  teamId         String
-  pings          PingEvent[]
-  alertsEnabled  Boolean     @default(true)
-  slackWebhook   String?
-  dependsOn      Job[]       @relation("JobDependencies")
-  dependencyFor  Job[]       @relation("JobDependencies")
+  id               String      @id @default(cuid())
+  name             String
+  slug             String      @unique @default(cuid())
+  expectedInterval Int?        @map("expected_interval") // seconds, inferred
+  gracePeriod      Int         @default(300) @map("grace_period") // seconds
+  status           String      @default("waiting") // waiting | healthy | late | paused | running
+  lastPingAt       DateTime?   @map("last_ping_at")
+  completedAt      DateTime?   @map("completed_at") // set on kind=success ping
+  alertsEnabled    Boolean     @default(true) @map("alerts_enabled")
+  teamId           String      @map("team_id")
+  createdAt        DateTime    @default(now()) @map("created_at")
+  team             Team        @relation(fields: [teamId], references: [id])
+  pings            PingEvent[]
+  alerts           Alert[]
+  dependsOn        Job[]       @relation("JobDependencies")
+  dependencyFor    Job[]       @relation("JobDependencies")
+
+  @@index([status, lastPingAt])
 }
 
 model PingEvent {
   id        String   @id @default(cuid())
-  job       Job      @relation(fields: [jobId], references: [id])
-  jobId     String
+  jobId     String   @map("job_id")
   kind      String   @default("success") // success | start | fail
-  duration  Int?     // milliseconds
-  createdAt DateTime @default(now())
+  duration  Int? // milliseconds, optional
+  createdAt DateTime @default(now()) @map("created_at")
+  job       Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId, createdAt])
+}
+
+model Alert {
+  id         String    @id @default(cuid())
+  jobId      String    @map("job_id")
+  kind       String    @default("missed") // missed | failed
+  firedAt    DateTime  @default(now()) @map("fired_at")
+  resolvedAt DateTime? @map("resolved_at")
+  job        Job       @relation(fields: [jobId], references: [id], onDelete: Cascade)
 }
