@@ -1,0 +1,64 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  createdAt DateTime @default(now())
+  jobs      Job[]
+  teams     TeamMember[]
+}
+
+model Team {
+  id        String       @id @default(cuid())
+  name      String
+  slug      String       @unique
+  plan      String       @default("free") // free | pro | team
+  createdAt DateTime     @default(now())
+  jobs      Job[]
+  members   TeamMember[]
+}
+
+model TeamMember {
+  id     String @id @default(cuid())
+  role   String @default("member") // owner | admin | member
+  user   User   @relation(fields: [userId], references: [id])
+  userId String
+  team   Team   @relation(fields: [teamId], references: [id])
+  teamId String
+  @@unique([userId, teamId])
+}
+
+model Job {
+  id             String      @id @default(cuid())
+  name           String
+  slug           String      @unique @default(cuid())
+  schedule       String?     // cron expression or inferred
+  gracePeriod    Int         @default(300) // seconds
+  status         String      @default("waiting") // waiting | healthy | late | paused
+  lastPingAt     DateTime?
+  createdAt      DateTime    @default(now())
+  team           Team        @relation(fields: [teamId], references: [id])
+  teamId         String
+  pings          PingEvent[]
+  alertsEnabled  Boolean     @default(true)
+  slackWebhook   String?
+  dependsOn      Job[]       @relation("JobDependencies")
+  dependencyFor  Job[]       @relation("JobDependencies")
+}
+
+model PingEvent {
+  id        String   @id @default(cuid())
+  job       Job      @relation(fields: [jobId], references: [id])
+  jobId     String
+  kind      String   @default("success") // success | start | fail
+  duration  Int?     // milliseconds
+  createdAt DateTime @default(now())
+}
